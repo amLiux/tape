@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "take-001",
+  "label": "",
+  "file": "take-001.wav",
+  "created": "2026-12-03T00:42:13-06:00",
+  "duration": 42.3,
+  "samplerate": 44100,
+  "channels": 2,
+  "bit_depth": 24,
+  "peak_db": -6.1,
+  "mean_db": -22.2,
+  "device": "BlackBox",
+  "loop_of": null,
+  "offset_ms": 0,
+  "flags": {},
+  "regions": {},
+  "error": null
+}
