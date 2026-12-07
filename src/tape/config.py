@@ -40,6 +40,11 @@ class Config:
     beats: int = 4
     beat_unit: int = 4
     count_in: int = 1
+    bucket_backend: str = ""
+    bucket_name: str = ""
+    bucket_endpoint: str = ""
+    bucket_region: str = ""
+    bucket_prefix: str = "tape/v1"
 
     def __post_init__(self) -> None:
         self.storage_dir = Path(self.storage_dir).expanduser()
@@ -56,6 +61,7 @@ def load_config(path: Path | str | None = None) -> Config:
         recording = data.get("recording", {})
         ui = data.get("ui", {})
         metronome = data.get("metronome", {})
+        bucket = data.get("bucket", {})
         cfg.device = str(audio.get("device", cfg.device))
         cfg.backend = str(audio.get("backend", cfg.backend))
         cfg.samplerate = int(audio.get("samplerate", cfg.samplerate))
@@ -70,6 +76,11 @@ def load_config(path: Path | str | None = None) -> Config:
         cfg.beats = int(metronome.get("beats", cfg.beats))
         cfg.beat_unit = int(metronome.get("beat_unit", cfg.beat_unit))
         cfg.count_in = int(metronome.get("count_in", cfg.count_in))
+        cfg.bucket_backend = str(bucket.get("backend", cfg.bucket_backend))
+        cfg.bucket_name = str(bucket.get("name", cfg.bucket_name))
+        cfg.bucket_endpoint = str(bucket.get("endpoint", cfg.bucket_endpoint))
+        cfg.bucket_region = str(bucket.get("region", cfg.bucket_region))
+        cfg.bucket_prefix = str(bucket.get("prefix", cfg.bucket_prefix))
 
     if "TAPE_DIR" in os.environ:
         cfg.storage_dir = Path(os.environ["TAPE_DIR"]).expanduser()
@@ -77,6 +88,15 @@ def load_config(path: Path | str | None = None) -> Config:
         cfg.device = os.environ["TAPE_DEVICE"]
     if "TAPE_AUDIO" in os.environ:
         cfg.backend = os.environ["TAPE_AUDIO"]
+    for name, attr in (
+        ("TAPE_BUCKET_BACKEND", "bucket_backend"),
+        ("TAPE_BUCKET_NAME", "bucket_name"),
+        ("TAPE_BUCKET_ENDPOINT", "bucket_endpoint"),
+        ("TAPE_BUCKET_REGION", "bucket_region"),
+        ("TAPE_BUCKET_PREFIX", "bucket_prefix"),
+    ):
+        if name in os.environ:
+            setattr(cfg, attr, os.environ[name])
     return cfg
 
 
@@ -107,6 +127,13 @@ def save_config(cfg: Config, path: Path | str | None = None) -> Path:
             f"beats = {int(cfg.beats)}",
             f"beat_unit = {int(cfg.beat_unit)}",
             f"count_in = {int(cfg.count_in)}",
+            "",
+            "[bucket]",
+            f"backend = {_toml_string(cfg.bucket_backend)}",
+            f"name = {_toml_string(cfg.bucket_name)}",
+            f"endpoint = {_toml_string(cfg.bucket_endpoint)}",
+            f"region = {_toml_string(cfg.bucket_region)}",
+            f"prefix = {_toml_string(cfg.bucket_prefix)}",
             "",
         ]
     )

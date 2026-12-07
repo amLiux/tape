@@ -78,3 +78,25 @@ def test_config_file_is_atomic(tmp_path):
     path = save_config(cfg, tmp_path / "config.toml")
     assert path.exists()
     assert not (tmp_path / "config.toml.tmp").exists()
+
+
+def test_bucket_config_roundtrip_and_env(monkeypatch, tmp_path):
+    cfg = Config(
+        storage_dir=tmp_path / "music",
+        bucket_backend="folder",
+        bucket_name=str(tmp_path / "bucket"),
+        bucket_prefix="tape/v1",
+    )
+    path = save_config(cfg, tmp_path / "config.toml")
+    loaded = load_config(path)
+    assert loaded.bucket_backend == "folder"
+    assert loaded.bucket_name == str(tmp_path / "bucket")
+    assert loaded.bucket_prefix == "tape/v1"
+
+    monkeypatch.setenv("TAPE_BUCKET_BACKEND", "compatible")
+    monkeypatch.setenv("TAPE_BUCKET_NAME", "remote")
+    monkeypatch.setenv("TAPE_BUCKET_PREFIX", "other")
+    loaded = load_config(path)
+    assert loaded.bucket_backend == "compatible"
+    assert loaded.bucket_name == "remote"
+    assert loaded.bucket_prefix == "other"

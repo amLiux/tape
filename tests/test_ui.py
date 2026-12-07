@@ -8,6 +8,7 @@ from textual.widgets import Button, Input, OptionList, Select, Static
 from tape.config import Config, load_config
 from tape.models import Take
 from tape.storage import Storage
+from tape.sync import SyncService
 from tape.ui.app import TapeApp, TapeTree
 from tape.ui.modals import (
     NEW_SONG,
@@ -20,6 +21,7 @@ from tape.ui.modals import (
 )
 from tape.ui.overdub import OverdubPreviewScreen
 from tape.ui.recording import RecordingScreen
+from tape.ui.sync_modal import SyncDiffModal
 
 
 def _app(config, storage, engine):
@@ -701,6 +703,66 @@ async def test_export_and_import_from_ui(config, storage, song, engine, tmp_path
         assert other.get_song(song.slug) is not None
         assert other.get_take(song.slug, "take-001") is not None
         assert "Importado" in str(app.query_one("#status", Static).content)
+
+
+async def test_share_badges_and_remote_diff(
+    tmp_path, storage, song, engine
+):
+    config = Config(
+        device="",
+        backend="fake",
+        storage_dir=tmp_path / "tape",
+        bucket_backend="folder",
+        bucket_name=str(tmp_path / "bucket"),
+    )
+    await _take_with_audio(storage, song)
+    app = _app(config, storage, engine)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        tree = app.query_one("#tree", TapeTree)
+        node = tree.root.children[0].children[0]
+        tree.move_cursor(node)
+        await pilot.pause()
+        assert "· local" in str(node.label)
+
+        await pilot.press("u")
+        await _wait_for(
+            pilot,
+            lambda: app.sync.status_for(
+                song.slug, storage.get_take(song.slug, "take-001")
+            )
+            == "uploaded",
+        )
+        app.refresh_tree()
+        node = app.query_one("#tree", TapeTree).root.children[0].children[0]
+        assert "· ✓" in str(node.label)
+
+        other = Storage(tmp_path / "other")
+        other.ensure()
+        other_song = other.create_song("Tronos")
+        await _take_with_audio(other, other_song)
+        other_sync = SyncService(
+            other,
+            config,
+            state_path=tmp_path / "state-b.json",
+            device_id="dev-b",
+        )
+        other_sync.share_take(other_song.slug, "take-001")
+
+        await pilot.press("g")
+        await _wait_for(
+            pilot, lambda: isinstance(app.screen, SyncDiffModal)
+        )
+        assert isinstance(app.screen, SyncDiffModal)
+        assert len(app.screen.entries) == 1
+
+        await pilot.press("a")
+        await pilot.press("enter")
+        await _wait_for(
+            pilot,
+            lambda: storage.get_take(other_song.slug, "take-001") is not None,
+        )
+        assert storage.get_take(other_song.slug, "take-001") is not None
 
 
 async def test_overdub_records_over_region(config, storage, song, engine):

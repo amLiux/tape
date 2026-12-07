@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 import subprocess
@@ -25,6 +26,7 @@ from ..models import (
     format_short_date,
 )
 from ..storage import Storage
+from ..sync import SyncError, SyncService
 from ..transfer import (
     TransferError,
     bundle_path,
@@ -44,6 +46,24 @@ from .modals import (
 )
 from .overdub import OverdubPreviewScreen, OverdubResult
 from .recording import RecordRequest, RecordingResult, RecordingScreen
+from .sync_modal import SyncDiffModal
+
+
+SYNC_BADGES = {
+    "local": "local",
+    "uploading": "↑",
+    "uploaded": "✓",
+    "modified": "✎",
+    "failed": "!",
+}
+
+SYNC_LABELS = {
+    "local": "solo local",
+    "uploading": "subiendo",
+    "uploaded": "subido",
+    "modified": "modificado · re-subir con u",
+    "failed": "error de subida",
+}
 
 
 class TapeTree(Tree, inherit_bindings=False):
@@ -144,6 +164,8 @@ class TapeApp(App):
         Binding("o", "open_folder", "Carpeta"),
         Binding("e", "export", "Exportar"),
         Binding("i", "import", "Importar"),
+        Binding("u", "share", "Compartir"),
+        Binding("g", "refresh_remote", "Remoto"),
         Binding("c", "config", "Config"),
         Binding("s", "filter", "Filtro"),
         Binding("f", "regions", "Regiones"),
@@ -193,6 +215,7 @@ class TapeApp(App):
         self._loop_label = ""
         self._device_polled = 0.0
         self._transfer_dir: Path | None = None
+        self.sync = SyncService(self.storage, self.config)
         self.device = None
 
     # ------------------------------------------------------------- lifecycle
@@ -313,8 +336,13 @@ class TapeApp(App):
                 label = f"{take.id}  {format_duration(take.duration)}"
                 if take.label:
                     label = f"{take.id}  {take.label}  {format_duration(take.duration)}"
+                badge = SYNC_BADGES.get(
+                    self.sync.status_for(song.slug, take), "local"
+                )
                 child = node.add(
-                    label, data=("take", song.slug, take.id), allow_expand=False
+                    f"{label}  · {badge}",
+                    data=("take", song.slug, take.id),
+                    allow_expand=False,
                 )
                 if first_take is None:
                     first_take = child
@@ -445,6 +473,8 @@ class TapeApp(App):
                     f"[dim]overdub de {take.loop_of} · "
                     f"offset {format_duration(take.offset_ms / 1000)}[/dim]"
                 )
+            status = self.sync.status_for(slug, take)
+            lines.append(f"[dim]remoto: {SYNC_LABELS.get(status, status)}[/dim]")
             if take.error:
                 lines.append(f"[red]{take.error}[/red]")
             self.query_one("#detail", Static).update("\n".join(lines))
@@ -1187,6 +1217,63 @@ class TapeApp(App):
             self.refresh_tree(select_key=("song", result.song.slug))
         self._set_status(f"Importado · {result.summary}")
 
+    async def action_share(self) -> None:
+        key = self._current_key()
+        if not key or key[0] != "take":
+            self._set_status("Seleccioná un take para compartir")
+            return
+        if not self.sync.available:
+            self._set_status(
+                self.sync.bucket_error
+                or "Bucket no configurado · revisá [bucket]"
+            )
+            return
+        slug, take_id = key[1], key[2]
+        self._set_status(f"Subiendo {take_id}…")
+        try:
+            await asyncio.to_thread(self.sync.share_take, slug, take_id)
+        except SyncError as exc:
+            self._set_status(f"No se pudo compartir: {exc}")
+            self.refresh_tree(select_key=key)
+            return
+        self.refresh_tree(select_key=key)
+        self._set_status(f"Compartido {take_id}")
+
+    async def action_refresh_remote(self) -> None:
+        if not self.sync.available:
+            self._set_status(
+                self.sync.bucket_error
+                or "Bucket no configurado · revisá [bucket]"
+            )
+            return
+        self._set_status("Consultando bucket…")
+        try:
+            entries = await asyncio.to_thread(self.sync.refresh)
+        except SyncError as exc:
+            self._set_status(f"No se pudo consultar el bucket: {exc}")
+            return
+        if not entries:
+            self._set_status("Sin takes nuevos en el bucket")
+            return
+        count = len(entries)
+        suffix = "s" if count != 1 else ""
+        self._set_status(f"{count} take{suffix} remoto{suffix}")
+        self.push_screen(SyncDiffModal(entries), self._on_remote_import)
+
+    async def _on_remote_import(self, keys: list[str] | None) -> None:
+        if not keys:
+            return
+        self._set_status(f"Importando {len(keys)} take(s)…")
+        try:
+            report = await asyncio.to_thread(self.sync.import_keys, keys)
+        except SyncError as exc:
+            self._set_status(f"No se pudo importar: {exc}")
+            return
+        self.refresh_tree()
+        message = f"Remoto · {report.summary}"
+        if report.errors:
+            message += f" · {report.errors[0]}"
+        self._set_status(message)
     def action_open_folder(self) -> None:
         key = self._current_key()
         if not key:
