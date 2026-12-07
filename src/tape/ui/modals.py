@@ -467,6 +467,7 @@ class Region:
     start: float
     end: float
     name: str = ""
+    overdub: bool = False
 
     @property
     def label(self) -> str:
@@ -480,6 +481,7 @@ class Region:
 class RegionsModal(ModalScreen[Region | None]):
     BINDINGS = [
         Binding("n", "name", "Nombrar", show=False),
+        Binding("o", "overdub", "Overdub", show=False),
         Binding("escape", "cancel", "Cancelar", show=False),
     ]
 
@@ -519,7 +521,7 @@ class RegionsModal(ModalScreen[Region | None]):
             else:
                 yield Static("Marcá al menos 2 puntos con 1–9.", classes="label")
             yield Static(
-                "↑↓ elegir · enter loop · n nombrar · esc cerrar",
+                "↑↓ elegir · enter loop · o overdub · n nombrar · esc cerrar",
                 classes="hint",
             )
 
@@ -539,6 +541,24 @@ class RegionsModal(ModalScreen[Region | None]):
         self.app.push_screen(
             InputModal(f"Nombre · {region.key}", region.name, "ej. Intro"),
             lambda value: self._apply_name(index, value),
+        )
+
+    def action_overdub(self) -> None:
+        if not self.regions:
+            return
+        options = self.query_one("#regions", OptionList)
+        index = options.highlighted
+        if index is None or not 0 <= index < len(self.regions):
+            return
+        region = self.regions[index]
+        self.dismiss(
+            Region(
+                key=region.key,
+                start=region.start,
+                end=region.end,
+                name=region.name,
+                overdub=True,
+            )
         )
 
     def _apply_name(self, index: int, value: str | None) -> None:
