@@ -8,6 +8,7 @@ import numpy as np
 import soundfile as sf
 
 BACKGROUND_GAIN = 0.75
+TAKE_GAIN = 1.0
 
 
 class MixError(Exception):
@@ -21,40 +22,49 @@ def mix_overdub(
     end: float,
     output_path: Path | str,
     background_gain: float = BACKGROUND_GAIN,
+    take_gain: float = TAKE_GAIN,
 ) -> Path:
     """Loop the base region under the dry take and write a mixed WAV.
 
     The dry performance keeps its duration; the background is repeated from
-    `start` to `end` as many times as needed and scaled by `background_gain`.
-    The mix is peak-normalized only when it would clip.
+    `start` to `end` as many times as needed. The mix is peak-normalized only
+    when it would clip.
     """
-    dry, dry_rate = sf.read(
-        str(dry_path), always_2d=True, dtype="float32"
-    )
+    dry, dry_rate = load_audio(dry_path)
     if len(dry) == 0:
         raise MixError("La grabación está vacía")
-    base, base_rate = sf.read(
-        str(base_path), always_2d=True, dtype="float32"
-    )
+    base, base_rate = load_audio(base_path)
     if base_rate != dry_rate:
-        base = _resample(base, base_rate, dry_rate)
-    background = _loop_region(base, float(start), float(end), len(dry), dry_rate)
-    background = _match_channels(background, dry.shape[1])
-    mixed = dry.astype(np.float64) + background.astype(np.float64) * float(
-        background_gain
+        base = resample(base, base_rate, dry_rate)
+    background = build_background(
+        base, float(start), float(end), len(dry), dry_rate
     )
-    peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
-    if peak > 0.999:
-        mixed *= 0.999 / peak
-    output = Path(output_path)
+    mixed, _ = mix_arrays(dry, background, background_gain, take_gain)
+    write_wav(output_path, mixed, dry_rate)
+    return Path(output_path)
+
+
+def load_audio(path: Path | str) -> tuple[np.ndarray, int]:
+    data, samplerate = sf.read(str(path), always_2d=True, dtype="float32")
+    return data, int(samplerate)
+
+
+def write_wav(
+    path: Path | str,
+    data: np.ndarray,
+    samplerate: int,
+    subtype: str = "PCM_24",
+) -> Path:
+    output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(output), mixed.astype(np.float32), dry_rate, subtype="PCM_24")
+    sf.write(str(output), data.astype(np.float32), samplerate, subtype=subtype)
     return output
 
 
-def _loop_region(
+def build_background(
     base: np.ndarray, start: float, end: float, frames: int, samplerate: int
 ) -> np.ndarray:
+    """Repeat the base region until it covers `frames` samples."""
     first = max(0, int(round(start * samplerate)))
     last = min(len(base), int(round(end * samplerate)))
     if last - first < 2:
@@ -64,7 +74,26 @@ def _loop_region(
     return np.tile(body, (repeats, 1))[:frames]
 
 
-def _match_channels(data: np.ndarray, channels: int) -> np.ndarray:
+def mix_arrays(
+    dry: np.ndarray,
+    background: np.ndarray,
+    background_gain: float = BACKGROUND_GAIN,
+    take_gain: float = TAKE_GAIN,
+    normalize: bool = True,
+) -> tuple[np.ndarray, float]:
+    """Sum dry + background with gains. Returns (mixed, pre-normalize peak)."""
+    background = match_channels(background, dry.shape[1])
+    mixed = (
+        dry.astype(np.float64) * float(take_gain)
+        + background.astype(np.float64) * float(background_gain)
+    )
+    peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+    if normalize and peak > 0.999:
+        mixed *= 0.999 / peak
+    return mixed.astype(np.float32), peak
+
+
+def match_channels(data: np.ndarray, channels: int) -> np.ndarray:
     if data.shape[1] == channels:
         return data
     if data.shape[1] == 1:
@@ -75,7 +104,7 @@ def _match_channels(data: np.ndarray, channels: int) -> np.ndarray:
     return np.tile(data, (1, repeats))[:, :channels]
 
 
-def _resample(data: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
+def resample(data: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
     if source_rate == target_rate or len(data) == 0:
         return data
     length = max(1, int(round(len(data) * target_rate / source_rate)))

@@ -42,6 +42,7 @@ from .modals import (
     Region,
     RegionsModal,
 )
+from .overdub import OverdubPreviewScreen, OverdubResult
 from .recording import RecordRequest, RecordingResult, RecordingScreen
 
 
@@ -941,21 +942,49 @@ class TapeApp(App):
             self.refresh_tree()
             return
         request = result.request
-        take = result.take
+        if request.loop_of:
+            self.push_screen(
+                OverdubPreviewScreen(self.engine, request, result.take),
+                lambda choice: self._finish_overdub(result, choice),
+            )
+            return
+        self._save_recording(request, result.take, request.path)
+
+    def _finish_overdub(
+        self, result: RecordingResult, choice: OverdubResult | None
+    ) -> None:
+        request = result.request
+        if choice is None:
+            try:
+                request.path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._set_status("Overdub descartado")
+            self.refresh_tree()
+            return
+        self._save_recording(request, choice.take, choice.mix_path)
+        try:
+            request.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _save_recording(
+        self, request: RecordRequest, take: Take, source: Path
+    ) -> bool:
         final = self.storage.wav_path(request.song_slug, request.take_id)
         if final.exists():
             self._set_status(f"Error: {final.name} ya existe")
-            return
+            return False
         try:
-            os.replace(request.path, final)
+            os.replace(source, final)
         except OSError as exc:
             self._set_status(f"Error al guardar: {exc}")
-            return
+            return False
         try:
             self.storage.save_take(request.song_slug, take)
         except OSError as exc:
             self._set_status(f"Error al guardar metadata: {exc}")
-            return
+            return False
         self._spark_cache.pop(str(final), None)
         self.refresh_tree(
             select_key=("take", request.song_slug, request.take_id)
@@ -964,6 +993,7 @@ class TapeApp(App):
             f"Guardado {request.song_title} / {request.take_id} · "
             f"{format_duration(take.duration)} · {format_db(take.peak_db)}"
         )
+        return True
 
     # ------------------------------------------------------------- actions
     def action_analyze(self) -> None:

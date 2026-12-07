@@ -18,6 +18,7 @@ from tape.ui.modals import (
     RecordModal,
     RegionsModal,
 )
+from tape.ui.overdub import OverdubPreviewScreen
 from tape.ui.recording import RecordingScreen
 
 
@@ -730,7 +731,30 @@ async def test_overdub_records_over_region(config, storage, song, engine):
 
         await pilot.press("space")
         await _wait_for(
-            pilot, lambda: not isinstance(app.screen, RecordingScreen)
+            pilot, lambda: isinstance(app.screen, OverdubPreviewScreen)
+        )
+        assert isinstance(app.screen, OverdubPreviewScreen)
+        rows = str(app.screen.query_one("#overdub-rows", Static).content)
+        assert "Base" in rows and "Take" in rows and "Mix" in rows
+        assert engine.player.playing is True
+
+        await pilot.press("1")
+        await pilot.pause()
+        assert app.screen.mode == "base"
+        await pilot.press("2")
+        await pilot.pause()
+        assert app.screen.mode == "take"
+        await pilot.press("3")
+        await pilot.pause()
+        assert app.screen.mode == "mix"
+
+        await pilot.press("down")
+        await pilot.press("left")
+        await pilot.pause()
+        assert app.screen.take_gain == 0.95
+        await pilot.press("enter")
+        await _wait_for(
+            pilot, lambda: not isinstance(app.screen, OverdubPreviewScreen)
         )
         await _wait_for(
             pilot,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +14,6 @@ from textual.screen import ModalScreen
 from textual.widgets import Static
 
 from ..analysis import analyze_wav, db_to_unit, sparkline
-from ..mix import mix_overdub
 from ..models import Take, format_duration, now_iso
 from .modals import ConfirmModal
 
@@ -321,24 +319,6 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
         if not path.exists():
             self.dismiss(None)
             return
-        take_error = "device_disconnected" if stop_error else None
-        if self.request.loop_path is not None:
-            mixed = path.with_name(f"{path.stem}.overdub.wav")
-            try:
-                mix_overdub(
-                    path,
-                    self.request.loop_path,
-                    self.request.loop_start,
-                    self.request.loop_end,
-                    mixed,
-                )
-                os.replace(mixed, path)
-            except Exception as exc:
-                take_error = f"overdub_mix_failed: {exc}"
-                try:
-                    mixed.unlink(missing_ok=True)
-                except OSError:
-                    pass
         try:
             analysis = analyze_wav(path)
             duration = analysis.duration
@@ -368,7 +348,7 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             label=self.request.label,
             loop_of=self.request.loop_of,
             offset_ms=round(self.request.loop_start * 1000),
-            error=take_error,
+            error="device_disconnected" if stop_error else None,
         )
         self.dismiss(RecordingResult(request=self.request, take=take))
 
