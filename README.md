@@ -1,113 +1,120 @@
 # tape
 
-Tape deck TUI para capturar ideas de guitarra sin abrir un DAW.
+Tape deck TUI for band members: capture ideas without opening a DAW.
 
-Canciones → takes inmutables. Grabás con `r`, reproducís con Enter, y nunca pisás una toma existente.
+Songs → immutable takes. Hit `r` to record, `Enter` to play, and never overwrite an existing take.
 
-## Instalar
+![tape library with songs, takes, waveform, and numbered points](docs/library.svg)
+
+## Install
 
 ```bash
 cd ~/dev/tape
 uv sync
 ```
 
-Para correr los tests hace falta el extra de desarrollo:
+Tests need the development extra:
 
 ```bash
 uv sync --extra dev
 ```
 
-## Correr
+## Run
 
 ```bash
 uv run tape
 ```
 
-Con storage aislado (útil para probar sin mezclar takes reales):
+Isolated storage (useful to try things without touching real takes):
 
 ```bash
 TAPE_DIR=/tmp/tape-qa uv run tape
 ```
 
-Sin hardware (backend sintético, útil para demos y tests):
+No hardware (synthetic backend, useful for demos and tests):
 
 ```bash
 TAPE_AUDIO=fake uv run tape
 ```
 
-## Teclas
+## Keys
 
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| `↑` `↓` | mover selección |
+| `↑` `↓` | move selection |
 | `Enter` | play / stop |
 | `←` `→` | seek ±5 s |
 | `Shift+←` `Shift+→` | seek ±30 s |
-| `r` | grabar |
-| `a` | analizar (peak / mean) |
-| `n` | etiqueta del take / título de la canción |
-| `d` | borrar (con confirmación) |
-| `o` | abrir carpeta |
-| `e` | exportar canción (o el take seleccionado) a un `.zip` |
-| `i` | abrir selector de archivos e importar un `.zip` |
-| `c` | elegir interfaz de audio |
-| `s` | filtro |
-| `1` `2` … `9` | marcar/mover un punto en el playhead del take |
-| `0` | borrar todos los puntos del take |
-| `f` | abrir regiones (pares de puntos) y loopear |
-| `q` | salir |
-| `esc` | cerrar modal / limpiar filtro / descartar grabación |
+| `r` | record |
+| `a` | analyze (peak / mean) |
+| `n` | take label / song title |
+| `d` | delete (with confirmation) |
+| `o` | open folder |
+| `e` | export a song (or the selected take) as a `.zip` |
+| `i` | open the file picker and import a `.zip` |
+| `c` | choose audio interface |
+| `s` | filter |
+| `1` `2` … `9` | set / move a point at the playhead |
+| `0` | clear all points on the take |
+| `f` | open regions (point pairs) and loop |
+| `q` | quit |
+| `esc` | close modal / clear filter / discard recording |
 
-En el modal de regiones: `↑` `↓` eligen, `enter` reproduce en loop esa
-región, `n` le pone nombre (ej. «Intro») y `esc` cierra. Los nombres se
-guardan por take y aparecen como `Intro (1→2)`. `enter` en la biblioteca
-detiene el loop.
+Recording screen:
 
-En la pantalla de grabación:
-
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| `space` | detener y guardar |
-| `esc` | descartar (pide confirmación si ya hay más de 5 s) |
-| `m` | prender / apagar el click |
-| `[` `]` | bajar / subir 1 BPM |
+| `space` | stop and save |
+| `esc` | discard (asks for confirmation after 5 s) |
+| `m` | toggle the click |
+| `[` `]` | decrease / increase 1 BPM |
 
-## Grabar
+## Recording
 
-`r` abre el formulario de nueva grabación:
+`r` opens the new recording form:
 
-- **Canción**: elegí una existente o `＋ Nueva canción` y escribí el título.
-- **Etiqueta**: opcional (`riff doom`, `intro`, …).
-- **Click**: opcional. Si lo marcás, aparecen **BPM** (negra), **compás**
-  (`4/4`, `3/4`, `2/4`, `6/8`, `4/8`, `12/8`) y **count-in** (`0` a `3` compases).
-- **Count-in**: con el click activo, el click suena uno o más compases antes de
-  arrancar la grabación. La entrada no se graba.
+- **Song**: pick an existing one or `＋ New song` and type the title.
+- **Label**: optional (`doom riff`, `intro`, …).
+- **Click**: optional. When enabled, **BPM** (quarter note), **time signature**
+  (`4/4`, `3/4`, `2/4`, `6/8`, `4/8`, `12/8`), and **count-in** (`0`–`3` bars) appear.
+- **Count-in**: with the click on, it plays one or more bars before recording
+  starts. The count-in is not recorded.
 
-La elección de click, BPM, compás y count-in se guarda como default para la
-próxima. El click sale por la interfaz de audio y **no se graba en el take**.
+Click, BPM, time signature, and count-in are saved as defaults for next time.
+The click goes to the audio interface and is **never written to the take**.
 
-Si no hay interfaz disponible, `r` aparece deshabilitado (gris) en el footer y
-el estado avisa cómo configurarla con `c`.
+If no interface is available, `r` is disabled (gray) and the status bar explains
+how to configure one with `c`.
 
-## Compartir canciones y takes
+## Regions and loop
 
-`e` exporta a un `.zip` la canción completa (si está seleccionada) o solo el
-take seleccionado. `i` abre un selector de archivos (empieza en la última
-carpeta usada, `~/Downloads` o `exports/`) y fusiona los takes en la canción
-que tenga el mismo slug; si no existe, la crea. En el selector: `↑↓` para
-moverse, `enter` para abrir una carpeta o importar el `.zip`, `esc` para
-cerrar.
+Mark up to nine points per take with `1`–`9` while listening; `0` clears them.
+Press `f` to list every point pair, give regions names, and loop them.
 
-El bundle contiene `manifest.json`, `song.json` y `takes/take-NNN.{wav,json}`,
-así que se puede inspeccionar o descomprimir sin tape. Los nombres de regiones,
-puntos, etiquetas y metadatos viajan con cada take.
+![regions modal with named point pairs and durations](docs/regions.svg)
 
-- Si un take importado ya existe (mismo audio), se omite: reimportar el mismo
-  bundle no duplica nada.
-- Si el ID está ocupado por otro audio, el take se renumera al siguiente libre
-  y los `loop_of` internos se remapean.
-- El audio no se comprime (el WAV ya viene comprimido como PCM) y no hay
-  servidor ni bucket: el `.zip` es el transporte.
+In the regions modal: `↑` `↓` choose, `enter` loops that region, `n` names it
+(e.g. “Intro”), and `esc` closes. Names are saved per take and shown as
+`Intro (1→2)`. `enter` in the library stops the loop.
+
+## Sharing songs and takes
+
+`e` exports the selected song (all its takes) or just the selected take to a
+`.zip`. `i` opens a file picker (starting in the last used folder,
+`~/Downloads`, or `exports/`) and merges imported takes into the song with the
+same slug; if it does not exist, the song is created. In the picker: `↑↓` to
+move, `enter` to open a folder or import the `.zip`, `esc` to close.
+
+The bundle contains `manifest.json`, `song.json`, and `takes/take-NNN.{wav,json}`,
+so it can be inspected or unpacked without tape. Region names, points, labels,
+and metadata travel with each take.
+
+- If an imported take already exists (same audio), it is skipped: re-importing
+  the same bundle never duplicates anything.
+- If its ID is taken by different audio, the take is renumbered to the next free
+  ID and internal `loop_of` references are remapped.
+- Audio is not compressed (PCM WAV gains nothing from deflate) and there is no
+  server or bucket: the `.zip` is the transport.
 
 ## Storage
 
@@ -123,23 +130,24 @@ Default `~/Music/tape`:
       └─ take-002.wav
 ```
 
-- Los takes son inmutables: `r` siempre crea el siguiente ID.
-- `take-001`, `take-002`… nunca se renumeran.
-- Borrar `002` deja `001, 003`; el próximo es `004`.
-- El slug de la canción y los nombres de archivo nunca cambian.
-- Cada take guarda duración, samplerate, canales, bit depth, peak/mean dB,
-  dispositivo, sus puntos (`flags`, hasta 9 por take) y los nombres de
-  regiones (`regions`, ej. `"1→2": "Intro"`).
-- Los archivos `.tmp.wav` huérfanos de grabaciones interrumpidas se limpian al arrancar.
+- Takes are immutable: `r` always creates the next ID.
+- `take-001`, `take-002`… are never renumbered.
+- Deleting `002` leaves `001, 003`; the next one is `004`.
+- Song slugs and file names never change.
+- Each take stores duration, sample rate, channels, bit depth, peak/mean dB,
+  device, points (`flags`, up to 9 per take), and region names (`regions`, e.g.
+  `"1→2": "Intro"`).
+- Orphan `.tmp.wav` files from interrupted recordings are cleaned up at startup.
 
 ## Config
 
-`~/.config/tape/config.toml` (Linux), o el equivalente de `platformdirs` en macOS/Windows.
+`~/.config/tape/config.toml` (Linux), or the `platformdirs` equivalent on
+macOS/Windows.
 
 ```toml
 [audio]
-device = "BlackBox"      # match por substring; vacío = default del sistema
-backend = "real"         # "fake" para tests/demo
+device = "BlackBox"      # substring match; empty = system default
+backend = "real"         # "fake" for tests/demos
 samplerate = 44100
 channels = 2
 bit_depth = 24
@@ -148,30 +156,29 @@ bit_depth = 24
 dir = "~/Music/tape"
 
 [recording]
-max_seconds = 0          # 0 = sin límite
+max_seconds = 0          # 0 = no limit
 
 [ui]
-theme = "textual-dark"   # se puede cambiar con Ctrl+P → Change theme
+theme = "textual-dark"   # can also be changed with Ctrl+P → Change theme
 
 [metronome]
-enabled = false          # arrancar el click automáticamente al grabar
-bpm = 120.0              # negra
-beats = 4                # numerador
-beat_unit = 4            # denominador (4 = negra, 8 = corchea)
-count_in = 1             # compases de entrada (solo con click activo)
+enabled = false          # start the click automatically when recording
+bpm = 120.0              # quarter note
+beats = 4                # numerator
+beat_unit = 4            # denominator (4 = quarter, 8 = eighth)
+count_in = 1             # count-in bars (only with the click on)
 ```
 
-Notas:
+Notes:
 
-- El playback usa la misma interfaz que grabás cuando tiene salida; si no, el
-  dispositivo por defecto del sistema.
-- El BPM del click es siempre la negra. En `4/8` a 90 BPM el click suena cada
-  corchea (0.333 s) y acentúa cada 4.
-- El tema de Textual se persiste en `[ui] theme`.
-- El count-in solo aplica cuando el click está activo; la entrada nunca entra
-  en el WAV.
+- Playback uses the same interface you record with when it has outputs;
+  otherwise it falls back to the system default device.
+- Click BPM is always the quarter note. In `4/8` at 90 BPM the click sounds every
+  eighth (0.333 s) and accents every 4.
+- The Textual theme is persisted in `[ui] theme`.
+- Count-in only applies when the click is on; it never enters the WAV.
 
-Overrides por entorno:
+Environment overrides:
 
 - `TAPE_DIR`
 - `TAPE_DEVICE`
@@ -184,18 +191,18 @@ Overrides por entorno:
 uv run pytest
 ```
 
-Cubren modelos, storage, config, audio falso, análisis, metrónomo y la TUI con
-`Textual Pilot` (grabar, cancelar, borrar, filtrar, renombrar, configurar,
-alta de canción, click y errores de dispositivo).
+Coverage includes models, storage, config, fake audio, analysis, metronome, and
+the TUI through `Textual Pilot` (record, cancel, delete, filter, rename,
+configure, create songs, click, device errors, regions, and transfer).
 
-## Estado
+## Status
 
-v1: biblioteca, playback con seek y loop por regiones, puntos (1–9) por take,
-grabación con nivel en vivo, análisis, etiquetas, borrado, configuración de
-interfaz, filtro, alta de canciones desde el formulario, metrónomo con
-BPM/compás y count-in, tema persistente, playback por la interfaz, nombres de
-regiones y export/import de canciones y takes en `.zip`.
+v1: library, playback with seek and region loops, points (1–9) per take,
+recording with live level, analysis, labels, deletion, audio interface config,
+filtering, song creation from the form, metronome with BPM/time signature and
+count-in, persistent theme, playback through the interface, region names, and
+song/take export/import as `.zip`.
 
-v2: overdub (grabar encima de una región en loop), tags, zoom de waveform.
+v2: overdub (record on top of a looping region), tags, waveform zoom.
 
-Ver [`SPEC.md`](SPEC.md) para user stories, criterios de aceptación y modelo de datos.
+See [`SPEC.md`](SPEC.md) for user stories, acceptance criteria, and the data model.
