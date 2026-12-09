@@ -18,6 +18,7 @@ from tape.ui.modals import (
     RecordModal,
     RegionsModal,
 )
+from tape.ui.overdub import OverdubPreviewScreen
 from tape.ui.recording import RecordingScreen
 
 
@@ -700,3 +701,71 @@ async def test_export_and_import_from_ui(config, storage, song, engine, tmp_path
         assert other.get_song(song.slug) is not None
         assert other.get_take(song.slug, "take-001") is not None
         assert "Importado" in str(app.query_one("#status", Static).content)
+
+
+async def test_overdub_records_over_region(config, storage, song, engine):
+    await _take_with_audio(storage, song)
+    app = _app(config, storage, engine)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        tree = app.query_one("#tree", TapeTree)
+        tree.move_cursor(tree.root.children[0].children[0])
+        await pilot.pause()
+
+        await pilot.press("1")
+        await pilot.pause()
+        engine.player.seek(10.0)
+        await pilot.press("2")
+        await pilot.pause()
+
+        await pilot.press("f")
+        await pilot.pause()
+        assert isinstance(app.screen, RegionsModal)
+        await pilot.press("o")
+        await _wait_for(
+            pilot, lambda: isinstance(app.screen, RecordingScreen)
+        )
+        assert isinstance(app.screen, RecordingScreen)
+        assert engine.player.playing is True
+        assert engine.player._loop == (0.0, 10.0)
+
+        await pilot.press("space")
+        await _wait_for(
+            pilot, lambda: isinstance(app.screen, OverdubPreviewScreen)
+        )
+        assert isinstance(app.screen, OverdubPreviewScreen)
+        rows = str(app.screen.query_one("#overdub-rows", Static).content)
+        assert "Base" in rows and "Take" in rows and "Mix" in rows
+        assert engine.player.playing is True
+
+        await pilot.press("1")
+        await pilot.pause()
+        assert app.screen.mode == "base"
+        await pilot.press("2")
+        await pilot.pause()
+        assert app.screen.mode == "take"
+        await pilot.press("3")
+        await pilot.pause()
+        assert app.screen.mode == "mix"
+
+        await pilot.press("down")
+        await pilot.press("left")
+        await pilot.pause()
+        assert app.screen.take_gain == 0.95
+        await pilot.press("enter")
+        await _wait_for(
+            pilot, lambda: not isinstance(app.screen, OverdubPreviewScreen)
+        )
+        await _wait_for(
+            pilot,
+            lambda: storage.get_take(song.slug, "take-002") is not None,
+        )
+
+        take = storage.get_take(song.slug, "take-002")
+        assert take is not None
+        assert take.loop_of == "take-001"
+        assert take.offset_ms == 0
+        assert take.label == "overdub"
+        assert take.error is None
+        assert storage.wav_path(song.slug, "take-002").exists()
+        assert engine.player.playing is False

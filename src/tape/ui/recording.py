@@ -34,6 +34,11 @@ class RecordRequest:
     beat_unit: int = 4
     count_in: int = 1
     click: bool = False
+    loop_path: Path | None = None
+    loop_start: float = 0.0
+    loop_end: float = 0.0
+    loop_of: str | None = None
+    loop_label: str = ""
 
 
 @dataclass
@@ -68,6 +73,7 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
         self._count_timer = None
         self._countdown_end = 0.0
         self._click_error = ""
+        self._loop_error = ""
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="modal recording"):
@@ -107,7 +113,47 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             self.dismiss(None)
             return False
         self._recording_started = True
+        if self.request.loop_path is not None and not self._start_loop():
+            self._done = True
+            self._recording_started = False
+            try:
+                self.engine.recorder.stop()
+            except Exception:
+                pass
+            try:
+                self.request.path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            notify = getattr(self.app, "_set_status", None)
+            if notify is not None:
+                notify(self._loop_error or "No se pudo reproducir el loop")
+            self.dismiss(None)
+            return False
         return True
+
+    def _start_loop(self) -> bool:
+        if self.request.loop_path is None:
+            return True
+        try:
+            player = self.engine.player
+            player.load(self.request.loop_path)
+            player.set_loop(self.request.loop_start, self.request.loop_end)
+            player.seek(self.request.loop_start)
+            player.play()
+        except Exception as exc:
+            self._loop_error = f"No se pudo reproducir el loop: {exc}"
+            return False
+        self._loop_error = ""
+        return True
+
+    def _stop_loop(self) -> None:
+        if self.request.loop_path is None:
+            return
+        try:
+            self.engine.player.stop()
+            self.engine.player.clear_loop()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------- count-in
     def _beat_seconds(self) -> float:
@@ -183,17 +229,22 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             else ""
         )
         extra = f"   [yellow]{self._click_error}[/yellow]" if self._click_error else ""
+        overdub = (
+            f"[magenta]⟲ OVERDUB {self.request.loop_label}[/magenta]   "
+            if self.request.loop_of
+            else ""
+        )
         if not self._recording_started:
             left = self._countdown_left()
             self.query_one("#rec-header", Static).update(
                 f"[yellow]◷ ENTRADA[/yellow]   {left:.1f}s"
-                f"   {self.request.song_title} / {self.request.take_id}{click}{extra}"
+                f"   {overdub}{self.request.song_title} / {self.request.take_id}{click}{extra}"
             )
             return
         elapsed = self.engine.recorder.elapsed()
         self.query_one("#rec-header", Static).update(
-            f"[red]● REC[/red]   {self.request.song_title} / {self.request.take_id}"
-            f"   {format_duration(elapsed)}{click}{extra}"
+            f"[red]● REC[/red]   {overdub}{self.request.song_title} / "
+            f"{self.request.take_id}   {format_duration(elapsed)}{click}{extra}"
         )
 
     def _tick(self) -> None:
@@ -250,6 +301,7 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             return
         self._done = True
         self._stop_click()
+        self._stop_loop()
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
@@ -294,6 +346,8 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             mean_db=mean,
             device=self.request.device,
             label=self.request.label,
+            loop_of=self.request.loop_of,
+            offset_ms=round(self.request.loop_start * 1000),
             error="device_disconnected" if stop_error else None,
         )
         self.dismiss(RecordingResult(request=self.request, take=take))
@@ -325,6 +379,7 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
             return
         self._done = True
         self._stop_click()
+        self._stop_loop()
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
@@ -350,6 +405,7 @@ class RecordingScreen(ModalScreen[RecordingResult | None]):
                 pass
             self._count_timer = None
         self._stop_click()
+        self._stop_loop()
         if not self._done:
             self._done = True
             if self._timer is not None:

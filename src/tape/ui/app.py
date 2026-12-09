@@ -42,6 +42,7 @@ from .modals import (
     Region,
     RegionsModal,
 )
+from .overdub import OverdubPreviewScreen, OverdubResult
 from .recording import RecordRequest, RecordingResult, RecordingScreen
 
 
@@ -439,6 +440,11 @@ class TapeApp(App):
                     for key, value in sorted(take.flags.items())
                 )
                 lines.append(f"[dim]Puntos {points}[/dim]")
+            if take.loop_of:
+                lines.append(
+                    f"[dim]overdub de {take.loop_of} · "
+                    f"offset {format_duration(take.offset_ms / 1000)}[/dim]"
+                )
             if take.error:
                 lines.append(f"[red]{take.error}[/red]")
             self.query_one("#detail", Static).update("\n".join(lines))
@@ -744,6 +750,9 @@ class TapeApp(App):
     def _on_region(self, region: Region | None) -> None:
         if region is None:
             return
+        if region.overdub:
+            self._start_overdub(region)
+            return
         take = self._selected_take()
         key = self._take_key(take)
         if take is None or key is None:
@@ -766,6 +775,50 @@ class TapeApp(App):
         )
         self._render_transport()
         self._render_wave()
+
+    def _start_overdub(self, region: Region) -> None:
+        if self.device is None:
+            self._set_status("Interfaz no disponible · c para configurar")
+            return
+        take = self._selected_take()
+        key = self._take_key(take)
+        if take is None or key is None or self._current_song is None:
+            return
+        base_path = self.storage.wav_path(*key)
+        if not base_path.exists():
+            self._set_status(f"Falta {base_path.name}")
+            return
+        try:
+            self.engine.player.stop()
+            self.engine.player.clear_loop()
+        except Exception:
+            pass
+        self._loop_label = ""
+        self._was_playing = False
+        take_id = self.storage.next_id(key[0])
+        label = f"overdub {region.name}" if region.name else "overdub"
+        request = RecordRequest(
+            song_slug=key[0],
+            song_title=self._current_song.title,
+            take_id=take_id,
+            label=label,
+            path=self.storage.tmp_wav_path(key[0], take_id),
+            samplerate=self.config.samplerate,
+            channels=self.config.channels,
+            bit_depth=self.config.bit_depth,
+            device=self.device.name if self.device is not None else "",
+            click=False,
+            count_in=0,
+            loop_path=base_path,
+            loop_start=region.start,
+            loop_end=region.end,
+            loop_of=take.id,
+            loop_label=region.label,
+        )
+        self.push_screen(
+            RecordingScreen(self.engine, request, self.config.max_seconds),
+            self._on_recording_done,
+        )
 
     # ------------------------------------------------------------- recording
     def action_record(self) -> None:
@@ -889,21 +942,49 @@ class TapeApp(App):
             self.refresh_tree()
             return
         request = result.request
-        take = result.take
+        if request.loop_of:
+            self.push_screen(
+                OverdubPreviewScreen(self.engine, request, result.take),
+                lambda choice: self._finish_overdub(result, choice),
+            )
+            return
+        self._save_recording(request, result.take, request.path)
+
+    def _finish_overdub(
+        self, result: RecordingResult, choice: OverdubResult | None
+    ) -> None:
+        request = result.request
+        if choice is None:
+            try:
+                request.path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._set_status("Overdub descartado")
+            self.refresh_tree()
+            return
+        self._save_recording(request, choice.take, choice.mix_path)
+        try:
+            request.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _save_recording(
+        self, request: RecordRequest, take: Take, source: Path
+    ) -> bool:
         final = self.storage.wav_path(request.song_slug, request.take_id)
         if final.exists():
             self._set_status(f"Error: {final.name} ya existe")
-            return
+            return False
         try:
-            os.replace(request.path, final)
+            os.replace(source, final)
         except OSError as exc:
             self._set_status(f"Error al guardar: {exc}")
-            return
+            return False
         try:
             self.storage.save_take(request.song_slug, take)
         except OSError as exc:
             self._set_status(f"Error al guardar metadata: {exc}")
-            return
+            return False
         self._spark_cache.pop(str(final), None)
         self.refresh_tree(
             select_key=("take", request.song_slug, request.take_id)
@@ -912,6 +993,7 @@ class TapeApp(App):
             f"Guardado {request.song_title} / {request.take_id} · "
             f"{format_duration(take.duration)} · {format_db(take.peak_db)}"
         )
+        return True
 
     # ------------------------------------------------------------- actions
     def action_analyze(self) -> None:
